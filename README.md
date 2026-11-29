@@ -1,30 +1,16 @@
 # TaskFlow
 
-Aplicação de gerenciamento de tarefas feita com React, TypeScript e Express.
+Aplicação para organizar tarefas por status e prioridade. O frontend foi feito com React e TypeScript; o backend usa Node.js e Express.
 
-O frontend apresenta a interface do projeto. No backend, já é possível criar e listar tarefas por uma API HTTP. Por enquanto, as tarefas ficam na memória e são apagadas quando o servidor é reiniciado.
+É possível cadastrar tarefas pelo site e visualizar o que está a fazer, em andamento ou concluído. Também há uma busca por título e descrição. Os dados ficam na memória do servidor e são perdidos ao reiniciá-lo.
 
-## Tecnologias
-
-- React, TypeScript, Vite e CSS no frontend
-- Node.js, Express e TypeScript no backend
-- Testes com `node:test`
-
-## Executar
+## Rodar localmente
 
 É necessário ter Node.js e npm instalados.
 
-**Frontend:** abra um terminal na pasta principal do projeto e execute:
+Abra **dois terminais** na pasta do projeto.
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Acesse `http://localhost:5173`.
-
-**Backend:** abra outro terminal na pasta principal e execute:
+**Terminal 1 — backend:**
 
 ```bash
 cd backend
@@ -32,58 +18,55 @@ npm install
 npm run dev
 ```
 
-A API fica disponível em `http://localhost:3001`.
+O servidor usa a porta `3001`. Para verificar, abra `http://localhost:3001/health`.
+
+**Terminal 2 — frontend:**
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Abra `http://localhost:5173` no navegador.
+
+O Vite encaminha as requisições `/api` para o backend na porta `3001` durante o desenvolvimento. Para criar e consultar tarefas pelo site, os **dois terminais** precisam estar rodando.
+
+No PowerShell, se `npm` estiver bloqueado pela política de execução, use `npm.cmd` nos comandos.
+
+## O que funciona
+
+- Criar tarefa com título, descrição, prioridade, status e prazo opcional.
+- Listar tarefas separadas em **A fazer**, **Em andamento** e **Concluídas**.
+- Buscar por título ou descrição.
+- Ver a quantidade de tarefas por status.
+- Receber mensagens em caso de erro de validação ou de conexão com a API.
+
+As tarefas são armazenadas **somente em memória**. Ainda não há edição, exclusão, alteração de status após o cadastro nem banco de dados.
 
 ## API
 
 | Método | Rota | Descrição |
 | --- | --- | --- |
 | GET | `/health` | Verifica se o servidor está ativo |
-| GET | `/api/tasks` | Lista as tarefas cadastradas |
-| POST | `/api/tasks` | Cadastra uma tarefa |
+| GET | `/api/tasks` | Retorna as tarefas cadastradas |
+| POST | `/api/tasks` | Cria uma tarefa |
 
-### Exemplo: criar uma tarefa
-
-Envie uma requisição `POST` para `http://localhost:3001/api/tasks` com o corpo JSON:
+Exemplo de corpo para `POST /api/tasks`:
 
 ```json
 {
   "title": "Estudar TypeScript",
   "description": "Revisar interfaces",
   "priority": "high",
+  "status": "todo",
   "dueDate": "2026-12-10"
 }
 ```
 
-O servidor retorna o objeto criado com **HTTP 201**, incluindo `id`, `status`, `createdAt` e `updatedAt`.
+O `title` é obrigatório, com no máximo 120 caracteres. Os campos `description` (até 1000 caracteres), `priority` (`low`, `medium`, `high`), `status` (`todo`, `doing`, `done`) e `dueDate` (`AAAA-MM-DD` ou `null`) são opcionais na API.
 
-O campo `title` é obrigatório (de 1 a 120 caracteres após remover espaços das pontas). Os demais são opcionais:
-
-- `description`: texto com até 1000 caracteres;
-- `priority`: `low`, `medium` ou `high` (padrão: `medium`);
-- `status`: `todo`, `doing` ou `done` (padrão: `todo`);
-- `dueDate`: data real no formato `AAAA-MM-DD` ou `null` (padrão: `null`).
-
-Se os dados forem inválidos, a API retorna **HTTP 400** com uma mensagem no campo `error`.
-
-### Testar no PowerShell
-
-Com o backend rodando, em um terminal separado:
-
-```powershell
-Invoke-RestMethod http://localhost:3001/api/tasks
-
-$dados = @{
-  title = "Estudar TypeScript"
-  priority = "high"
-} | ConvertTo-Json
-
-Invoke-RestMethod -Uri http://localhost:3001/api/tasks -Method Post -ContentType "application/json" -Body $dados
-
-Invoke-RestMethod http://localhost:3001/api/tasks
-```
-
-## Testes
+## Testar
 
 Na pasta `backend`:
 
@@ -92,28 +75,27 @@ npm test
 npm run build
 ```
 
-Os testes verificam o servidor, o armazenamento em memória e as rotas da API.
+Na pasta `frontend`:
 
-## Estrutura
+```bash
+npm run build
+```
+
+Para testar pelo navegador, mantenha os dois servidores abertos, crie uma tarefa pelo formulário e confira se ela aparece na coluna escolhida. Reinicie o backend para confirmar que os dados são temporários.
+
+## Pastas principais
 
 ```text
 taskflow/
 ├── frontend/
+│   └── src/
+│       ├── services/tasks.ts
+│       ├── types/task.ts
+│       ├── App.tsx
+│       └── App.css
 ├── backend/
-│   ├── src/
-│   │   ├── tasks/
-│   │   │   ├── task.ts
-│   │   │   ├── taskStore.ts
-│   │   │   └── taskRoutes.ts
-│   │   ├── app.ts
-│   │   └── server.ts
+│   ├── src/tasks/
 │   └── tests/
 ├── .gitignore
 └── README.md
 ```
-
-## Limitações atuais
-
-- O frontend ainda não faz requisições para a API.
-- As tarefas são mantidas apenas em memória, sem banco de dados.
-- Ainda não existem rotas HTTP para editar ou excluir tarefas.
