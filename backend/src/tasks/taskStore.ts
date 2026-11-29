@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { CreateTaskInput, Task } from './task.js'
+import type { CreateTaskInput, Task, UpdateTaskInput } from './task.js'
 
 export class TaskStore {
   private tasks: Task[] = []
@@ -29,6 +29,27 @@ export class TaskStore {
 
     this.tasks.push(task)
     return { ...task }
+  }
+
+  update(id: string, changes: UpdateTaskInput): Task | undefined {
+    const index = this.tasks.findIndex((task) => task.id === id)
+    if (index === -1) return undefined
+
+    const updated: Task = {
+      ...this.tasks[index],
+      ...changes,
+      updatedAt: new Date().toISOString(),
+    }
+    this.tasks[index] = updated
+    return { ...updated }
+  }
+
+  delete(id: string): boolean {
+    const index = this.tasks.findIndex((task) => task.id === id)
+    if (index === -1) return false
+
+    this.tasks.splice(index, 1)
+    return true
   }
 }
 

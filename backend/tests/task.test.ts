@@ -50,3 +50,28 @@ test('cada instância possui sua própria lista', () => {
   assert.equal(first.getAll().length, 1)
   assert.deepEqual(second.getAll(), [])
 })
+
+test('atualiza uma tarefa sem alterar as demais', () => {
+  const store = new TaskStore()
+  const first = store.create({ title: 'Primeira tarefa' })
+  const second = store.create({ title: 'Segunda tarefa' })
+
+  const updated = store.update(first.id, { status: 'doing', priority: 'high' })
+
+  assert.equal(updated?.status, 'doing')
+  assert.equal(updated?.priority, 'high')
+  assert.equal(updated?.title, 'Primeira tarefa')
+  assert.ok(!Number.isNaN(Date.parse(updated?.updatedAt ?? '')))
+  assert.deepEqual(store.getById(second.id), second)
+  assert.equal(store.update('inexistente', { status: 'done' }), undefined)
+})
+
+test('exclui tarefa sem afetar as outras', () => {
+  const store = new TaskStore()
+  const first = store.create({ title: 'Excluir' })
+  const second = store.create({ title: 'Manter' })
+
+  assert.equal(store.delete(first.id), true)
+  assert.equal(store.delete(first.id), false)
+  assert.deepEqual(store.getAll(), [second])
+})

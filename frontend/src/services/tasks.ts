@@ -28,3 +28,20 @@ export async function createTask(data: NewTask): Promise<Task> {
   })
   return readResponse<Task>(response)
 }
+
+
+export async function updateTask(id: string, changes: Partial<NewTask>): Promise<Task> {
+  const response = await fetch(`${TASKS_URL}/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  })
+  return readResponse<Task>(response)
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  const response = await fetch(`${TASKS_URL}/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!response.ok) {
+    await readResponse<unknown>(response)
+  }
+}

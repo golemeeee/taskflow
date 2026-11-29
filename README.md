@@ -1,16 +1,12 @@
 # TaskFlow
 
-Aplicação para organizar tarefas por status e prioridade. O frontend foi feito com React e TypeScript; o backend usa Node.js e Express.
-
-É possível cadastrar tarefas pelo site e visualizar o que está a fazer, em andamento ou concluído. Também há uma busca por título e descrição. Os dados ficam na memória do servidor e são perdidos ao reiniciá-lo.
+Aplicação para organizar tarefas em um quadro com três colunas: **A fazer**, **Em andamento** e **Concluídas**. O frontend usa React e TypeScript. A API foi feita com Node.js e Express.
 
 ## Rodar localmente
 
-É necessário ter Node.js e npm instalados.
+Você precisa ter Node.js e npm instalados. Abra dois terminais na pasta do projeto.
 
-Abra **dois terminais** na pasta do projeto.
-
-**Terminal 1 — backend:**
+**Backend:**
 
 ```bash
 cd backend
@@ -18,9 +14,9 @@ npm install
 npm run dev
 ```
 
-O servidor usa a porta `3001`. Para verificar, abra `http://localhost:3001/health`.
+O servidor fica em `http://localhost:3001`. Você pode conferir se está ativo em `http://localhost:3001/health`.
 
-**Terminal 2 — frontend:**
+**Frontend:**
 
 ```bash
 cd frontend
@@ -28,31 +24,33 @@ npm install
 npm run dev
 ```
 
-Abra `http://localhost:5173` no navegador.
+Abra `http://localhost:5173` no navegador. Durante o desenvolvimento, o Vite encaminha as chamadas `/api` para o backend.
 
-O Vite encaminha as requisições `/api` para o backend na porta `3001` durante o desenvolvimento. Para criar e consultar tarefas pelo site, os **dois terminais** precisam estar rodando.
+No PowerShell, caso o comando `npm` esteja bloqueado, use `npm.cmd`.
 
-No PowerShell, se `npm` estiver bloqueado pela política de execução, use `npm.cmd` nos comandos.
+## Funcionalidades
 
-## O que funciona
+- Criar tarefas com título, descrição, prioridade, status e prazo opcional.
+- Editar e excluir tarefas.
+- Mover tarefas entre as colunas arrastando o card com o mouse.
+- Alterar o status pelo seletor de cada card (também funciona sem arrastar).
+- Buscar tarefas pelo título ou pela descrição.
+- Ver a quantidade de tarefas em cada coluna.
+- Receber mensagens quando uma operação falhar.
 
-- Criar tarefa com título, descrição, prioridade, status e prazo opcional.
-- Listar tarefas separadas em **A fazer**, **Em andamento** e **Concluídas**.
-- Buscar por título ou descrição.
-- Ver a quantidade de tarefas por status.
-- Receber mensagens em caso de erro de validação ou de conexão com a API.
-
-As tarefas são armazenadas **somente em memória**. Ainda não há edição, exclusão, alteração de status após o cadastro nem banco de dados.
+As mudanças de status são enviadas à API. **Os dados ficam somente na memória do servidor**, então as tarefas desaparecem quando o backend é reiniciado. O projeto ainda não usa banco de dados.
 
 ## API
 
 | Método | Rota | Descrição |
 | --- | --- | --- |
-| GET | `/health` | Verifica se o servidor está ativo |
-| GET | `/api/tasks` | Retorna as tarefas cadastradas |
+| GET | `/health` | Verifica o servidor |
+| GET | `/api/tasks` | Lista as tarefas |
 | POST | `/api/tasks` | Cria uma tarefa |
+| PATCH | `/api/tasks/:id` | Atualiza dados ou status |
+| DELETE | `/api/tasks/:id` | Remove uma tarefa |
 
-Exemplo de corpo para `POST /api/tasks`:
+Exemplo para `POST /api/tasks`:
 
 ```json
 {
@@ -64,9 +62,17 @@ Exemplo de corpo para `POST /api/tasks`:
 }
 ```
 
-O `title` é obrigatório, com no máximo 120 caracteres. Os campos `description` (até 1000 caracteres), `priority` (`low`, `medium`, `high`), `status` (`todo`, `doing`, `done`) e `dueDate` (`AAAA-MM-DD` ou `null`) são opcionais na API.
+Exemplo para mover uma tarefa com `PATCH /api/tasks/:id`:
 
-## Testar
+```json
+{
+  "status": "doing"
+}
+```
+
+O título é obrigatório na criação (até 120 caracteres). Os campos `description` (até 1000 caracteres), `priority` (`low`, `medium`, `high`), `status` (`todo`, `doing`, `done`) e `dueDate` (`AAAA-MM-DD` ou `null`) são opcionais. Na atualização, envie pelo menos um campo válido.
+
+## Testes
 
 Na pasta `backend`:
 
@@ -81,21 +87,21 @@ Na pasta `frontend`:
 npm run build
 ```
 
-Para testar pelo navegador, mantenha os dois servidores abertos, crie uma tarefa pelo formulário e confira se ela aparece na coluna escolhida. Reinicie o backend para confirmar que os dados são temporários.
+Para testar a interface, deixe os dois servidores em execução. Crie uma tarefa em **A fazer**, arraste o card para **Em andamento**, edite o título e exclua a tarefa. No celular, ou se preferir não arrastar, use o seletor de status no próprio card.
 
-## Pastas principais
+## Estrutura
 
 ```text
 taskflow/
+├── backend/
+│   ├── src/tasks/
+│   └── tests/
 ├── frontend/
 │   └── src/
 │       ├── services/tasks.ts
 │       ├── types/task.ts
 │       ├── App.tsx
 │       └── App.css
-├── backend/
-│   ├── src/tasks/
-│   └── tests/
 ├── .gitignore
 └── README.md
 ```

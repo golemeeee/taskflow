@@ -20,3 +20,5 @@ export interface CreateTaskInput {
   priority?: TaskPriority
   dueDate?: string | null
 }
+
+export type UpdateTaskInput = Partial<CreateTaskInput>

@@ -106,3 +106,78 @@ test('POST /api/tasks rejeita dados inválidos sem salvar tarefa', async () => {
     assert.deepEqual(await listResponse.json(), [])
   })
 })
+
+test('PATCH /api/tasks/:id permite mover e editar uma tarefa', async () => {
+  await withApi(async (url) => {
+    const created = await (await postTask(url, { title: 'Preparar resumo' })).json() as { id: string }
+    const response = await fetch(`${url}/api/tasks/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'doing', title: 'Preparar revisão', priority: 'high' }),
+    })
+
+    assert.equal(response.status, 200)
+    const updated = await response.json() as Record<string, unknown>
+    assert.equal(updated.title, 'Preparar revisão')
+    assert.equal(updated.status, 'doing')
+    assert.equal(updated.priority, 'high')
+
+    const listed = await (await fetch(`${url}/api/tasks`)).json()
+    assert.deepEqual(listed, [updated])
+  })
+})
+
+test('PATCH rejeita atualizações inválidas sem alterar a tarefa', async () => {
+  await withApi(async (url) => {
+    const task = await (await postTask(url, { title: 'Original' })).json() as { id: string }
+    const invalid = [
+      {},
+      [],
+      null,
+      { title: '   ' },
+      { title: 3 },
+      { priority: 'urgent' },
+      { status: 'waiting' },
+      { dueDate: '2026-02-30' },
+      { unknown: 'field' },
+    ]
+
+    for (const data of invalid) {
+      const response = await fetch(`${url}/api/tasks/${task.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      })
+      assert.equal(response.status, 400)
+    }
+
+    const tasks = await (await fetch(`${url}/api/tasks`)).json() as Array<{ title: string; status: string }>
+    assert.equal(tasks[0].title, 'Original')
+    assert.equal(tasks[0].status, 'todo')
+  })
+})
+
+test('PATCH e DELETE retornam 404 para tarefa inexistente', async () => {
+  await withApi(async (url) => {
+    const patch = await fetch(`${url}/api/tasks/nao-existe`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'done' }),
+    })
+    assert.equal(patch.status, 404)
+
+    const deleted = await fetch(`${url}/api/tasks/nao-existe`, { method: 'DELETE' })
+    assert.equal(deleted.status, 404)
+  })
+})
+
+test('DELETE /api/tasks/:id remove tarefa e retorna 204', async () => {
+  await withApi(async (url) => {
+    const created = await (await postTask(url, { title: 'Excluir da lista' })).json() as { id: string }
+    const response = await fetch(`${url}/api/tasks/${created.id}`, { method: 'DELETE' })
+
+    assert.equal(response.status, 204)
+    assert.equal(await response.text(), '')
+    assert.deepEqual(await (await fetch(`${url}/api/tasks`)).json(), [])
+  })
+})

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
-import { createTask, listTasks } from './services/tasks'
+import type { DragEvent, FormEvent } from 'react'
+import { createTask, deleteTask, listTasks, updateTask } from './services/tasks'
 import type { NewTask, Task, TaskPriority, TaskStatus } from './types/task'
 import './App.css'
 
@@ -33,12 +33,31 @@ function formatDate(value: string): string {
   return new Intl.DateTimeFormat('pt-BR').format(date)
 }
 
-function TaskCard({ task }: { task: Task }) {
+interface TaskCardProps {
+  task: Task
+  busy: boolean
+  dragging: boolean
+  onEdit: (task: Task) => void
+  onDelete: (task: Task) => void
+  onStatusChange: (task: Task, status: TaskStatus) => void
+  onDragStart: (event: DragEvent<HTMLElement>, taskId: string) => void
+  onDragEnd: () => void
+}
+
+function TaskCard({
+  task, busy, dragging, onEdit, onDelete, onStatusChange, onDragStart, onDragEnd,
+}: TaskCardProps) {
   return (
-    <article className="task-card">
+    <article
+      className={`task-card${dragging ? ' is-dragging' : ''}`}
+      draggable={!busy}
+      onDragStart={(event) => onDragStart(event, task.id)}
+      onDragEnd={onDragEnd}
+      title="Arraste para outra coluna para mudar o status"
+    >
       <div className="task-card-top">
         <span className={`priority priority-${task.priority}`}>{priorityLabel(task.priority)}</span>
-        <span className="task-id" title={task.id}>#{task.id.slice(0, 6)}</span>
+        <span className="task-id" title="Arraste o card para outra coluna">⠿ #{task.id.slice(0, 6)}</span>
       </div>
       <h3>{task.title}</h3>
       {task.description && <p className="task-description">{task.description}</p>}
@@ -49,6 +68,25 @@ function TaskCard({ task }: { task: Task }) {
           <span className="no-date">Sem prazo</span>
         )}
       </div>
+      <div className="task-controls">
+        <label className="sr-only" htmlFor={`status-${task.id}`}>Status de {task.title}</label>
+        <select
+          id={`status-${task.id}`}
+          className="card-status"
+          value={task.status}
+          disabled={busy}
+          onChange={(event) => onStatusChange(task, event.target.value as TaskStatus)}
+          aria-label={`Alterar status da tarefa ${task.title}`}
+        >
+          {statuses.map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
+        </select>
+        <button type="button" className="card-action" disabled={busy} onClick={() => onEdit(task)} aria-label={`Editar ${task.title}`}>
+          Editar
+        </button>
+        <button type="button" className="card-action card-delete" disabled={busy} onClick={() => onDelete(task)} aria-label={`Excluir ${task.title}`}>
+          Excluir
+        </button>
+      </div>
     </article>
   )
 }
@@ -56,19 +94,23 @@ function TaskCard({ task }: { task: Task }) {
 function App() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [form, setForm] = useState(initialForm)
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dropStatus, setDropStatus] = useState<TaskStatus | null>(null)
   const [loadError, setLoadError] = useState('')
   const [formError, setFormError] = useState('')
+  const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
 
   async function reloadTasks() {
     setLoading(true)
     setLoadError('')
     try {
-      const data = await listTasks()
-      setTasks(data)
+      setTasks(await listTasks())
     } catch {
       setLoadError('Não foi possível carregar as tarefas. Confira se o backend está ligado.')
     } finally {
@@ -77,8 +119,6 @@ function App() {
   }
 
   useEffect(() => {
-    // StrictMode no desenvolvimento monta e desmonta o componente duas vezes.
-    // O sinal evita atualizar a interface com uma resposta antiga.
     let active = true
     listTasks()
       .then((data) => { if (active) setTasks(data) })
@@ -89,9 +129,29 @@ function App() {
     return () => { active = false }
   }, [])
 
+  function cancelEditing() {
+    setEditingId(null)
+    setForm(initialForm)
+    setFormError('')
+  }
+
+  function startEditing(task: Task) {
+    setEditingId(task.id)
+    setForm({
+      title: task.title,
+      description: task.description,
+      status: task.status,
+      priority: task.priority,
+      dueDate: task.dueDate ?? '',
+    })
+    setFormError('')
+    setNotice('')
+    document.getElementById('task-title')?.focus()
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!form.title.trim() || saving) return
+    if (!form.title.trim() || saving || busyId) return
 
     setSaving(true)
     setFormError('')
@@ -106,16 +166,91 @@ function App() {
     }
 
     try {
-      const task = await createTask(payload)
-      setTasks((previous) => [...previous, task])
+      if (editingId) {
+        const updated = await updateTask(editingId, payload)
+        setTasks((previous) => previous.map((task) => task.id === updated.id ? updated : task))
+        setNotice('Tarefa atualizada.')
+      } else {
+        const created = await createTask(payload)
+        setTasks((previous) => [...previous, created])
+        setNotice('Tarefa criada com sucesso.')
+      }
       setForm(initialForm)
-      setNotice('Tarefa criada com sucesso.')
+      setEditingId(null)
       setLoadError('')
+      setActionError('')
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Não foi possível criar a tarefa.')
+      setFormError(error instanceof Error ? error.message : 'Não foi possível salvar a tarefa.')
     } finally {
       setSaving(false)
     }
+  }
+
+  async function changeStatus(task: Task, status: TaskStatus) {
+    if (task.status === status || busyId || saving) return
+    setBusyId(task.id)
+    setActionError('')
+    setNotice('')
+
+    try {
+      const updated = await updateTask(task.id, { status })
+      setTasks((previous) => previous.map((item) => item.id === updated.id ? updated : item))
+      if (editingId === task.id) setForm((previous) => ({ ...previous, status }))
+      setNotice('Status atualizado.')
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Não foi possível mover a tarefa.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function removeTask(task: Task) {
+    if (busyId || saving || !window.confirm(`Excluir a tarefa "${task.title}"?`)) return
+    setBusyId(task.id)
+    setActionError('')
+    setNotice('')
+
+    try {
+      await deleteTask(task.id)
+      setTasks((previous) => previous.filter((item) => item.id !== task.id))
+      if (editingId === task.id) cancelEditing()
+      setNotice('Tarefa excluída.')
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Não foi possível excluir a tarefa.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  function handleDragStart(event: DragEvent<HTMLElement>, taskId: string) {
+    if (busyId || saving) {
+      event.preventDefault()
+      return
+    }
+    event.dataTransfer.setData('text/plain', taskId)
+    event.dataTransfer.effectAllowed = 'move'
+    setDraggingId(taskId)
+  }
+
+  function handleDragEnd() {
+    setDraggingId(null)
+    setDropStatus(null)
+  }
+
+  function handleDragOver(event: DragEvent<HTMLElement>, status: TaskStatus) {
+    if (!draggingId || busyId || saving) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    if (dropStatus !== status) setDropStatus(status)
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>, status: TaskStatus) {
+    event.preventDefault()
+    const id = event.dataTransfer.getData('text/plain') || draggingId
+    setDraggingId(null)
+    setDropStatus(null)
+    const task = tasks.find((item) => item.id === id)
+    if (task) void changeStatus(task, status)
   }
 
   const counts = useMemo(() => ({
@@ -163,45 +298,46 @@ function App() {
         </section>
 
         <div className="workspace">
-          <section className="form-panel" aria-labelledby="new-task-title">
+          <section className="form-panel" aria-labelledby="task-form-title">
             <div className="panel-heading">
-              <div className="panel-icon" aria-hidden="true">+</div>
+              <div className="panel-icon" aria-hidden="true">{editingId ? '✎' : '+'}</div>
               <div>
-                <h2 id="new-task-title">Nova tarefa</h2>
-                <p>Adicione uma atividade ao quadro.</p>
+                <h2 id="task-form-title">{editingId ? 'Editar tarefa' : 'Nova tarefa'}</h2>
+                <p>{editingId ? 'Altere as informações e salve.' : 'Adicione uma atividade ao quadro.'}</p>
               </div>
             </div>
-            <form onSubmit={handleSubmit} className="task-form">
+            <form onSubmit={(event) => void handleSubmit(event)} className="task-form">
               <label htmlFor="task-title">Título <span className="required">*</span></label>
-              <input id="task-title" type="text" value={form.title} maxLength={120} required placeholder="Ex.: Estudar TypeScript" onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))} />
+              <input id="task-title" type="text" value={form.title} maxLength={120} required placeholder="Ex.: Estudar TypeScript" onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))} />
 
               <label htmlFor="task-description">Descrição <span className="optional">(opcional)</span></label>
-              <textarea id="task-description" rows={3} maxLength={1000} value={form.description} placeholder="Detalhes da tarefa..." onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))} />
+              <textarea id="task-description" rows={3} maxLength={1000} value={form.description} placeholder="Detalhes da tarefa..." onChange={(event) => setForm((prev) => ({ ...prev, description: event.target.value }))} />
 
               <div className="form-row">
                 <div className="field">
                   <label htmlFor="task-priority">Prioridade</label>
-                  <select id="task-priority" value={form.priority} onChange={(e) => setForm((prev) => ({ ...prev, priority: e.target.value as TaskPriority }))}>
+                  <select id="task-priority" value={form.priority} onChange={(event) => setForm((prev) => ({ ...prev, priority: event.target.value as TaskPriority }))}>
                     {priorities.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
                   </select>
                 </div>
                 <div className="field">
                   <label htmlFor="task-status">Status</label>
-                  <select id="task-status" value={form.status} onChange={(e) => setForm((prev) => ({ ...prev, status: e.target.value as TaskStatus }))}>
+                  <select id="task-status" value={form.status} onChange={(event) => setForm((prev) => ({ ...prev, status: event.target.value as TaskStatus }))}>
                     {statuses.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
                   </select>
                 </div>
               </div>
 
               <label htmlFor="task-due">Prazo <span className="optional">(opcional)</span></label>
-              <input id="task-due" type="date" value={form.dueDate} onChange={(e) => setForm((prev) => ({ ...prev, dueDate: e.target.value }))} />
+              <input id="task-due" type="date" value={form.dueDate} onChange={(event) => setForm((prev) => ({ ...prev, dueDate: event.target.value }))} />
 
               {formError && <p className="form-feedback error" role="alert">{formError}</p>}
               {notice && <p className="form-feedback success" role="status">{notice}</p>}
 
-              <button className="submit-button" type="submit" disabled={saving || !form.title.trim()}>
-                <span aria-hidden="true">+</span> {saving ? 'Salvando...' : 'Criar tarefa'}
+              <button className="submit-button" type="submit" disabled={saving || busyId !== null || !form.title.trim()}>
+                <span aria-hidden="true">{editingId ? '✓' : '+'}</span> {saving ? 'Salvando...' : editingId ? 'Salvar alterações' : 'Criar tarefa'}
               </button>
+              {editingId && <button className="cancel-button" type="button" onClick={cancelEditing} disabled={saving}>Cancelar edição</button>}
             </form>
           </section>
 
@@ -209,15 +345,16 @@ function App() {
             <div className="board-heading">
               <div>
                 <h2 id="board-title">Meu quadro</h2>
-                <p>Veja suas tarefas separadas por status.</p>
+                <p>Arraste os cards entre as colunas ou altere o status no próprio card.</p>
               </div>
               <div className="search-box">
                 <label className="sr-only" htmlFor="search">Buscar tarefas</label>
                 <span aria-hidden="true">⌕</span>
-                <input id="search" type="search" placeholder="Buscar tarefa..." value={search} onChange={(e) => setSearch(e.target.value)} />
+                <input id="search" type="search" placeholder="Buscar tarefa..." value={search} onChange={(event) => setSearch(event.target.value)} />
               </div>
             </div>
 
+            {actionError && <p className="form-feedback error board-action-error" role="alert">{actionError}</p>}
             {loading ? <div className="board-message" role="status">Carregando tarefas...</div> : null}
             {loadError ? (
               <div className="board-message board-error" role="alert">
@@ -231,15 +368,36 @@ function App() {
                 {statuses.map((status) => {
                   const items = visibleTasks.filter((task) => task.status === status.id)
                   return (
-                    <section key={status.id} className="board-column" aria-label={status.label}>
+                    <section
+                      key={status.id}
+                      className={`board-column${dropStatus === status.id ? ' drop-target' : ''}`}
+                      aria-label={status.label}
+                      onDragOver={(event) => handleDragOver(event, status.id)}
+                      onDragLeave={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropStatus(null)
+                      }}
+                      onDrop={(event) => handleDrop(event, status.id)}
+                    >
                       <div className="column-heading">
                         <div className="column-title"><span className={`stat-dot ${status.id}`} /><h3>{status.label}</h3></div>
                         <span className="column-count">{items.length}</span>
                       </div>
                       <p className="column-caption">{status.description}</p>
                       <div className="column-body">
-                        {items.length ? items.map((task) => <TaskCard key={task.id} task={task} />) : (
-                          <div className="empty-column"><span aria-hidden="true">□</span>{search ? 'Nenhuma tarefa encontrada.' : 'Nenhuma tarefa por aqui.'}</div>
+                        {items.length ? items.map((task) => (
+                          <TaskCard
+                            key={task.id}
+                            task={task}
+                            busy={busyId !== null || saving}
+                            dragging={draggingId === task.id}
+                            onEdit={startEditing}
+                            onDelete={(item) => void removeTask(item)}
+                            onStatusChange={(item, nextStatus) => void changeStatus(item, nextStatus)}
+                            onDragStart={handleDragStart}
+                            onDragEnd={handleDragEnd}
+                          />
+                        )) : (
+                          <div className="empty-column"><span aria-hidden="true">□</span>{draggingId ? 'Solte a tarefa aqui.' : search ? 'Nenhuma tarefa encontrada.' : 'Nenhuma tarefa por aqui.'}</div>
                         )}
                       </div>
                     </section>
