@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import type { DragEvent, FormEvent } from 'react'
 import { createTask, deleteTask, listTasks, updateTask } from './services/tasks'
 import type { NewTask, Task, TaskPriority, TaskStatus } from './types/task'
+import { defaultFilters, dueState, filterAndSortTasks, localToday } from './utils/taskFilters'
+import type { TaskFilters } from './utils/taskFilters'
 import './App.css'
 
 const statuses: { id: TaskStatus; label: string; description: string }[] = [
@@ -37,6 +39,7 @@ interface TaskCardProps {
   task: Task
   busy: boolean
   dragging: boolean
+  today: string
   onEdit: (task: Task) => void
   onDelete: (task: Task) => void
   onStatusChange: (task: Task, status: TaskStatus) => void
@@ -45,8 +48,9 @@ interface TaskCardProps {
 }
 
 function TaskCard({
-  task, busy, dragging, onEdit, onDelete, onStatusChange, onDragStart, onDragEnd,
+  task, busy, dragging, today, onEdit, onDelete, onStatusChange, onDragStart, onDragEnd,
 }: TaskCardProps) {
+  const deadlineState = dueState(task, today)
   return (
     <article
       className={`task-card${dragging ? ' is-dragging' : ''}`}
@@ -63,7 +67,11 @@ function TaskCard({
       {task.description && <p className="task-description">{task.description}</p>}
       <div className="task-meta">
         {task.dueDate ? (
-          <span className="due-date"><span aria-hidden="true">◷</span> {formatDate(task.dueDate)}</span>
+          <span className={`due-date${deadlineState === 'overdue' ? ' due-overdue' : deadlineState === 'today' ? ' due-today' : deadlineState === 'soon' ? ' due-soon' : ''}`}>
+            <span aria-hidden="true">◷</span> {formatDate(task.dueDate)}
+            {deadlineState === 'overdue' && <strong> · Atrasada</strong>}
+            {deadlineState === 'today' && <strong> · Vence hoje</strong>}
+          </span>
         ) : (
           <span className="no-date">Sem prazo</span>
         )}
@@ -95,7 +103,7 @@ function App() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [form, setForm] = useState(initialForm)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState<TaskFilters>(defaultFilters)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -260,13 +268,14 @@ function App() {
     done: tasks.filter((task) => task.status === 'done').length,
   }), [tasks])
 
-  const visibleTasks = useMemo(() => {
-    const text = search.trim().toLocaleLowerCase('pt-BR')
-    const filtered = !text ? tasks : tasks.filter((task) =>
-      `${task.title} ${task.description}`.toLocaleLowerCase('pt-BR').includes(text),
-    )
-    return [...filtered].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  }, [tasks, search])
+  const today = localToday()
+  const visibleTasks = useMemo(() => filterAndSortTasks(tasks, filters, today), [tasks, filters, today])
+  const visibleStatuses = statuses.filter((status) => filters.status === 'all' || filters.status === status.id)
+  const filtersActive = filters.search.trim() !== '' || filters.status !== 'all' || filters.priority !== 'all' || filters.deadline !== 'all' || filters.sort !== 'newest'
+
+  function setFilter<Key extends keyof TaskFilters>(key: Key, value: TaskFilters[Key]) {
+    setFilters((current) => ({ ...current, [key]: value }))
+  }
 
   return (
     <div className="app-shell">
@@ -350,8 +359,50 @@ function App() {
               <div className="search-box">
                 <label className="sr-only" htmlFor="search">Buscar tarefas</label>
                 <span aria-hidden="true">⌕</span>
-                <input id="search" type="search" placeholder="Buscar tarefa..." value={search} onChange={(event) => setSearch(event.target.value)} />
+                <input id="search" type="search" placeholder="Buscar tarefa..." value={filters.search} onChange={(event) => setFilter('search', event.target.value)} />
               </div>
+            </div>
+
+            <div className="board-toolbar" aria-label="Filtros e ordenação">
+              <div className="board-filter-field">
+                <label htmlFor="filter-status">Status</label>
+                <select id="filter-status" value={filters.status} onChange={(event) => setFilter('status', event.target.value as TaskFilters['status'])}>
+                  <option value="all">Todos</option>
+                  {statuses.map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
+                </select>
+              </div>
+              <div className="board-filter-field">
+                <label htmlFor="filter-priority">Prioridade</label>
+                <select id="filter-priority" value={filters.priority} onChange={(event) => setFilter('priority', event.target.value as TaskFilters['priority'])}>
+                  <option value="all">Todas</option>
+                  {priorities.map((priority) => <option key={priority.id} value={priority.id}>{priority.label}</option>)}
+                </select>
+              </div>
+              <div className="board-filter-field">
+                <label htmlFor="filter-deadline">Prazo</label>
+                <select id="filter-deadline" value={filters.deadline} onChange={(event) => setFilter('deadline', event.target.value as TaskFilters['deadline'])}>
+                  <option value="all">Todos os prazos</option>
+                  <option value="overdue">Atrasadas</option>
+                  <option value="next7">Próximos 7 dias</option>
+                  <option value="noDate">Sem prazo</option>
+                </select>
+              </div>
+              <div className="board-filter-field">
+                <label htmlFor="sort-tasks">Ordenar por</label>
+                <select id="sort-tasks" value={filters.sort} onChange={(event) => setFilter('sort', event.target.value as TaskFilters['sort'])}>
+                  <option value="newest">Mais recentes</option>
+                  <option value="dueSoon">Prazo mais próximo</option>
+                  <option value="priority">Maior prioridade</option>
+                </select>
+              </div>
+            </div>
+            <div className="board-filter-summary" role="status">
+              <span>Mostrando <strong>{visibleTasks.length}</strong> de <strong>{tasks.length}</strong> tarefas</span>
+              {filtersActive && (
+                <button type="button" className="clear-filters" onClick={() => setFilters(defaultFilters)}>
+                  Limpar filtros
+                </button>
+              )}
             </div>
 
             {actionError && <p className="form-feedback error board-action-error" role="alert">{actionError}</p>}
@@ -364,8 +415,8 @@ function App() {
               </div>
             ) : null}
             {!loading && !loadError && (
-              <div className="board-columns">
-                {statuses.map((status) => {
+              <div className={`board-columns${filters.status !== 'all' ? ' single-column' : ''}`}>
+                {visibleStatuses.map((status) => {
                   const items = visibleTasks.filter((task) => task.status === status.id)
                   return (
                     <section
@@ -390,6 +441,7 @@ function App() {
                             task={task}
                             busy={busyId !== null || saving}
                             dragging={draggingId === task.id}
+                            today={today}
                             onEdit={startEditing}
                             onDelete={(item) => void removeTask(item)}
                             onStatusChange={(item, nextStatus) => void changeStatus(item, nextStatus)}
@@ -397,7 +449,7 @@ function App() {
                             onDragEnd={handleDragEnd}
                           />
                         )) : (
-                          <div className="empty-column"><span aria-hidden="true">□</span>{draggingId ? 'Solte a tarefa aqui.' : search ? 'Nenhuma tarefa encontrada.' : 'Nenhuma tarefa por aqui.'}</div>
+                          <div className="empty-column"><span aria-hidden="true">□</span>{draggingId ? 'Solte a tarefa aqui.' : filtersActive ? 'Nenhuma tarefa corresponde aos filtros.' : 'Nenhuma tarefa por aqui.'}</div>
                         )}
                       </div>
                     </section>

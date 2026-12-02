@@ -111,3 +111,46 @@ h1, h2, h3, p { margin-top: 0; }
 .cancel-button:hover:not(:disabled) { background: #f3f4f9; }
 .board-action-error { margin: 16px 0 0; }
 @media (prefers-reduced-motion: reduce) { .task-card { transition: none; } }
+
+/* Filtros do quadro e indicadores de prazo */
+.board-toolbar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 17px;
+}
+.board-filter-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.board-filter-field label { font-size: 11px; font-weight: 750; color: #747a90; }
+.board-filter-field select {
+  width: 100%; min-width: 0; height: 36px;
+  padding: 6px 8px; background: #fcfcff; color: #4c526b;
+  border: 1px solid #e1e4ee; border-radius: 8px; font-size: 11px;
+}
+.board-filter-field select:focus-visible, .clear-filters:focus-visible {
+  outline: 2px solid #7a6ce9; outline-offset: 2px;
+}
+.board-filter-summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  flex-wrap: wrap; padding-top: 12px; color: #81889d; font-size: 11px;
+}
+.board-filter-summary strong { color: #484d67; }
+.clear-filters {
+  border: 1px solid #e6e1fb; background: #f8f6ff; color: #6257b6;
+  border-radius: 7px; padding: 7px 10px; font-size: 11px; font-weight: 700;
+}
+.clear-filters:hover { background: #eeeaff; }
+.board-columns.single-column { grid-template-columns: minmax(0, 360px); }
+.due-overdue { color: #bd4658; font-weight: 650; }
+.due-today { color: #b87a23; font-weight: 650; }
+.due-soon { color: #7b629e; }
+.due-date strong { font-weight: 750; }
+@media (max-width: 1150px) {
+  .board-toolbar { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 690px) {
+  .board-toolbar { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+  .board-columns.single-column { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 390px) {
+  .board-toolbar { grid-template-columns: 1fr; }
+}
